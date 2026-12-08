@@ -142,3 +142,11 @@ test("a brief's Slack line is kept with its sources", async () => {
   const { brief } = parseTodoFile("# Morning brief · 2026-11-06\nSources: Outlook + Jira + Slack\nSlack: no messages found in the last 24 hours (unread status unavailable)\n\n## Nature's Sunshine\n- [ ] Reply to Ray | tag: todo", { clients: ["Nature's Sunshine"], today: "2026-11-06" });
   assert.equal(brief.slack, "no messages found in the last 24 hours (unread status unavailable)");
 });
+
+test("the morning brief also reads the team's distribution lists when they're set", async () => {
+  const { morningScanPrompt } = await import("../lib/client-todos.js");
+  const prompt = morningScanPrompt(["LaMadeleine", "Lettuce"], { name: "Jo", teamLists: [{ list: "DL-ZetaSocial-LaMadeleine", accounts: ["LaMadeleine"] }, { list: "DL-Shared", accounts: ["LaMadeleine", "Lettuce"] }] });
+  assert.match(prompt, /- DL-ZetaSocial-LaMadeleine → LaMadeleine/);
+  assert.match(prompt, /- DL-Shared → LaMadeleine, Lettuce/);
+  assert.doesNotMatch(morningScanPrompt(["A"], { name: "Jo" }), /Team mail/);
+});
