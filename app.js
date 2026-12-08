@@ -31,6 +31,7 @@ import { bestDays, bucketLabel, buildReport, pacingSeries, pivotReport, REPORT_G
 import { buildBillingCsv, buildChatGptPrompt, buildGuide, buildLinesCsv, buildSnapshotMarkdown, SNAPSHOT_FILES, SNAPSHOT_FOLDER } from "./lib/dashboard-snapshot.js";
 import { addTrailEntry, clientFileHistory, filterTrail, groupTrailByDay, readUploadTrail, seedUploadTrail, TRAIL_KIND_OPTIONS, TRAIL_KINDS, trailDuplicate, trailFailed, writeUploadTrail } from "./lib/upload-trail.js";
 import { findNewReports, withTimeout, noteReport, openReportAt, readReportInbox, readReportLedger, readReportSettings, REPORT_INBOX_KEY, REPORT_LEDGER_KEY, REPORT_SETTINGS_KEY } from "./lib/report-folder.js";
+import { accountOwner, hubOwners, parseLists, readTeam, teamLists, writeTeam } from "./lib/team.js";
 import { applyBrief, AUTOMATION_KEY, BRIEF_KEY, INTERNAL, isOpen, mergeTodos, morningScanPrompt, readAutomationSettings, parseTodoFile, pruneTodos, readBrief, readTodos, setTodoDone, sortTodos, todoTemplate, writeTodos } from "./lib/client-todos.js";
 import { previewCampaignImport } from "./lib/import-preview.js";
 import { applyImportRollback, clearImportRollback, createImportRollback, createRemovalUndo, readImportRollback, readUndoStack, undoLabel, writeImportRollback } from "./lib/import-rollback.js";
@@ -1655,7 +1656,7 @@ function refreshClientFilter() {
   const ownerSelect = document.querySelector("#owner-filter");
   const selectedOwner = ownerSelect.value;
   const owners = [...new Set(campaigns.map(campaign => campaign.owner).filter(Boolean))].sort();
-  ownerSelect.innerHTML = '<option value="all">All owners</option>' + owners.map(owner => `<option value="${escapeHtml(owner)}">${escapeHtml(owner)}</option>`).join("");
+  ownerSelect.innerHTML = '<option value="all">All account managers</option>' + owners.map(owner => `<option value="${escapeHtml(owner)}">${escapeHtml(owner)}</option>`).join("");
   ownerSelect.value = owners.includes(selectedOwner) ? selectedOwner : "all";
   const channelSelect = document.querySelector("#channel-filter");
   const selectedChannel = channelSelect.value;
@@ -3245,6 +3246,7 @@ let briefFeedClient = "all";
 let briefFeedExpanded = false;
 const BRIEF_FEED_LIMIT = 6;
 function renderMorningBrief() {
+  try { renderBriefOwnerPicks(); } catch { /* still loading */ }
   const panel = document.querySelector("#morning-brief");
   // The overview always shows the brief, so adding to-dos is always one click away there.
   const show = !clientScope && !sourcesView && !alertsView && (pageView === "brief" || !pageView);
@@ -3277,15 +3279,93 @@ function renderMorningBrief() {
   for (const id of ["#morning-brief-filter", "#morning-brief-feed", "#morning-brief-more"]) document.querySelector(id).hidden = !feedShown;
   if (!feedShown) return;
   const counts = new Map();
-  open.forEach(item => counts.set(item.client, (counts.get(item.client) || 0) + 1));
+  open.filter(ownedByBriefPick).forEach(item => counts.set(item.client, (counts.get(item.client) || 0) + 1));
   if (briefFeedClient !== "all" && !counts.has(briefFeedClient)) briefFeedClient = "all";
   const accounts = [...counts.keys()].sort((a, b) => (a === INTERNAL) - (b === INTERNAL) || a.localeCompare(b));
   document.querySelector("#morning-brief-filter").innerHTML = open.length ? [["all", "All", open.length], ...accounts.map(account => [account, account, counts.get(account)])].map(([value, label, count]) => `<button type="button" class="brief-chip" data-brief-client="${escapeHtml(value)}" aria-pressed="${briefFeedClient === value}">${escapeHtml(label)}<span>${count}</span></button>`).join("") : "";
-  const items = open.filter(item => briefFeedClient === "all" || item.client === briefFeedClient);
+  const items = open.filter(item => (briefFeedClient === "all" || item.client === briefFeedClient) && ownedByBriefPick(item));
   const shown = briefFeedExpanded ? items : items.slice(0, BRIEF_FEED_LIMIT);
   document.querySelector("#morning-brief-feed").innerHTML = shown.length ? shown.map(item => todoRowHtml(item, { showClient: briefFeedClient === "all" })).join("") : '<li class="brief-empty">Nothing open</li>';
   document.querySelector("#morning-brief-more").innerHTML = items.length > BRIEF_FEED_LIMIT ? `<button class="text-button" type="button" data-brief-more>${briefFeedExpanded ? "Show less" : `Show all ${items.length}`}</button>` : "";
 }
+// --- Team: each account's manager (the owner on its lines) and the distribution lists its email goes to ---
+// var, not let: the first render can run before this line, and these must read as empty rather than throw.
+var team = readTeam(localStorage);
+var briefOwner = "all";
+function briefSettings() { return { ...automation, teamLists: teamLists(team || { lists: {} }, trackedClients()) }; }
+function clientOwner(client) { return accountOwner(campaigns.filter(record => record.client === client && !isCampaignArchived(record))); }
+function teamOwners() { return [...new Set(trackedClients().map(clientOwner).filter(Boolean))].sort((a, b) => a.localeCompare(b)); }
+/** A to-do shows for the picked manager when its account is theirs. Internal items show for everyone. */
+function ownedByBriefPick(item) { return !briefOwner || briefOwner === "all" || item.client === INTERNAL || clientOwner(item.client) === briefOwner; }
+function renderBriefOwnerPicks() {
+  const owners = teamOwners();
+  if (briefOwner !== "all" && !owners.includes(briefOwner)) briefOwner = "all";
+  for (const select of document.querySelectorAll("[data-brief-owner]")) {
+    select.closest("label").hidden = owners.length < 2;
+    select.innerHTML = `<option value="all">Everyone</option>${owners.map(owner => `<option${owner === briefOwner ? " selected" : ""}>${escapeHtml(owner)}</option>`).join("")}`;
+  }
+}
+document.addEventListener("change", event => {
+  const select = event.target.closest("[data-brief-owner]");
+  if (!select) return;
+  briefOwner = select.value;
+  renderMorningBrief();
+  if (pageView === "brief") renderBriefPage();
+});
+/** Sets the manager on every line of an account, so the campaign filters and to-dos follow it. */
+function setClientOwner(client, owner) {
+  let changed = 0;
+  campaigns = campaigns.map(record => record.client === client && (record.owner || "") !== owner ? (changed += 1, { ...record, owner }) : record);
+  if (changed) saveCampaigns();
+  return changed;
+}
+function renderTeamSettings() {
+  const box = document.querySelector("#team-settings-rows");
+  if (!box) return;
+  const clients = trackedClients();
+  document.querySelector("#team-owner-names").innerHTML = teamOwners().map(owner => `<option value="${escapeHtml(owner)}"></option>`).join("");
+  const set = clients.filter(client => clientOwner(client)).length;
+  const listed = teamLists(team, clients).length;
+  document.querySelector("#team-settings-summary").textContent = clients.length ? `${set} of ${clients.length} accounts have a manager · ${listed} distribution list${listed === 1 ? "" : "s"} in the morning brief` : "Add campaigns first, then set who manages each account.";
+  box.innerHTML = clients.map(client => `<div class="team-row"><b>${escapeHtml(client)}</b><input data-team-owner="${escapeHtml(client)}" value="${escapeHtml(clientOwner(client))}" list="team-owner-names" placeholder="Account manager" aria-label="Account manager for ${escapeHtml(client)}" autocomplete="off" /><input data-team-lists="${escapeHtml(client)}" value="${escapeHtml((team.lists[client] || []).join(", "))}" placeholder="DL-… distribution lists" aria-label="Distribution lists for ${escapeHtml(client)}" spellcheck="false" autocomplete="off" /></div>`).join("");
+}
+document.querySelector("#team-settings-rows")?.addEventListener("change", event => {
+  const owner = event.target.closest("[data-team-owner]");
+  if (owner) {
+    setClientOwner(owner.dataset.teamOwner, owner.value.trim());
+    refreshClientFilter();
+    renderCampaigns(document.querySelector("#client-filter").value);
+    renderMorningBrief();
+  }
+  const lists = event.target.closest("[data-team-lists]");
+  if (lists) {
+    const parsed = parseLists(lists.value);
+    team = writeTeam(localStorage, { ...team, lists: { ...team.lists, [lists.dataset.teamLists]: parsed } });
+    if (!parsed.length) delete team.lists[lists.dataset.teamLists];
+    writeTeam(localStorage, team);
+  }
+  renderTeamSettings();
+});
+document.querySelector("#team-hub-file")?.addEventListener("change", async event => {
+  const file = event.target.files?.[0];
+  event.target.value = "";
+  if (!file) return;
+  try {
+    const found = hubOwners(await file.text(), trackedClients());
+    // A manager you already set wins over the hub's.
+    const filled = found.filter(entry => !clientOwner(entry.client));
+    for (const entry of filled) setClientOwner(entry.client, entry.owner);
+    refreshClientFilter();
+    renderCampaigns(document.querySelector("#client-filter").value);
+    renderMorningBrief();
+    renderTeamSettings();
+    const missing = trackedClients().length - found.length;
+    showToast("Managers added", `${filled.length} account${filled.length === 1 ? "" : "s"} filled from the Incremental Hub${found.length > filled.length ? `, ${found.length - filled.length} already set` : ""}${missing > 0 ? `. ${missing} didn't match a hub account by name; set those by hand.` : "."}`);
+  } catch (error) {
+    showToast("Couldn't read that file", error.message);
+  }
+});
+
 const trackedClients = () => [...new Set(campaigns.filter(record => !isCampaignArchived(record)).map(record => record.client))].filter(client => client !== INTERNAL).sort((a, b) => a.localeCompare(b));
 
 function renderClientTodos() {
@@ -3342,10 +3422,10 @@ document.querySelector("#todo-file").addEventListener("change", async event => {
 });
 document.querySelector("#todo-copy-prompt").addEventListener("click", async () => {
   try {
-    await navigator.clipboard.writeText(morningScanPrompt(trackedClients()));
+    await navigator.clipboard.writeText(morningScanPrompt(trackedClients(), briefSettings()));
     showToast("Prompt copied", "Paste it into a scheduled ChatGPT task that can read your Outlook.");
   } catch {
-    document.querySelector("#todo-text").value = morningScanPrompt(trackedClients());
+    document.querySelector("#todo-text").value = morningScanPrompt(trackedClients(), briefSettings());
     previewTodos();
   }
 });
@@ -3492,7 +3572,8 @@ function todoRowHtml(item, { showClient = false } = {}) {
 
 function renderBriefPage() {
   const showAll = document.querySelector("#brief-filter").value === "all";
-  const visible = todos.filter(item => showAll || !item.done);
+  renderBriefOwnerPicks();
+  const visible = todos.filter(item => (showAll || !item.done) && ownedByBriefPick(item));
   const clients = trackedClients();
   const accounts = [...clients, INTERNAL, ...[...new Set(todos.filter(item => item.tracked === false).map(item => item.client))].sort()];
   const groups = accounts.map(account => ({ account, items: sortTodos(visible.filter(item => item.client === account)) })).filter(group => group.items.length);
@@ -3551,7 +3632,7 @@ const AUTOMATION_FIELDS = { "#auto-slack-id": "slackId", "#auto-name": "name", "
 if (!automation.timezone) automation.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
 for (const [selector, field] of Object.entries(AUTOMATION_FIELDS)) document.querySelector(selector).value = automation[field] ?? "";
 document.querySelector("#auto-slack").checked = Boolean(automation.slack);
-const currentPrompt = () => morningScanPrompt(trackedClients(), automation);
+const currentPrompt = () => morningScanPrompt(trackedClients(), briefSettings());
 
 function stepStatus(id, state, label) {
   ensureAutomationNav();
@@ -5538,6 +5619,7 @@ document.querySelector("#status-done").addEventListener("click", () => {
 
 // --- Settings: every setting and workspace tool in one place; most open the screen where that setting already lives ---
 function renderSettingsPage() {
+  renderTeamSettings();
   let name = "";
   try { name = localStorage.getItem("northstar-profile-name") || ""; } catch { name = ""; }
   const nameInput = document.querySelector("#settings-name");

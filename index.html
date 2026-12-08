@@ -161,8 +161,8 @@
             <summary class="secondary-button">More filters<span class="more-filters-count" id="more-filters-count" hidden></span></summary>
             <div class="more-filters-panel">
               <div class="filter-group">
-                <label for="owner-filter">Campaign owner</label>
-                <select id="owner-filter"><option value="all">All owners</option></select>
+                <label for="owner-filter">Account manager</label>
+                <select id="owner-filter"><option value="all">All account managers</option></select>
               </div>
               <div class="filter-group">
                 <label for="channel-filter">Channel</label>
@@ -219,7 +219,7 @@
         </section>
 
         <section class="panel morning-brief" id="morning-brief" aria-labelledby="morning-brief-title" hidden>
-          <div class="panel-header"><div><h2 id="morning-brief-title">Morning brief</h2><p id="morning-brief-context"></p></div><div class="panel-actions"><button class="secondary-button" id="brief-add" type="button">Add to-dos</button></div></div>
+          <div class="panel-header"><div><h2 id="morning-brief-title">Morning brief</h2><p id="morning-brief-context"></p></div><div class="panel-actions"><label class="brief-filter brief-owner-pick" hidden>For<select data-brief-owner aria-label="Show to-dos for"></select></label><button class="secondary-button" id="brief-add" type="button">Add to-dos</button></div></div>
           <div class="brief-calendar-strip" id="morning-brief-calendar"></div>
           <div class="brief-filter" id="morning-brief-filter" role="group" aria-label="Show items for"></div>
           <ul class="todo-list brief-feed" id="morning-brief-feed"></ul>
@@ -229,7 +229,7 @@
         <section class="panel brief-page" id="brief-page" aria-labelledby="brief-page-title" hidden>
           <div class="panel-header">
             <div><h2 id="brief-page-title">All to-dos</h2><p id="brief-page-context">Every account, most urgent first</p></div>
-            <div class="panel-actions"><label class="brief-filter">Show<select id="brief-filter"><option value="open">Open items</option><option value="all">Everything, including done</option></select></label></div>
+            <div class="panel-actions"><label class="brief-filter brief-owner-pick" hidden>For<select data-brief-owner aria-label="Show to-dos for"></select></label><label class="brief-filter">Show<select id="brief-filter"><option value="open">Open items</option><option value="all">Everything, including done</option></select></label></div>
           </div>
           <form class="todo-quick-add" id="brief-quick-add"><select id="brief-quick-client" aria-label="Account"></select><input id="brief-quick-text" placeholder="Add a to-do…" aria-label="New to-do" autocomplete="off" /><input id="brief-quick-due" type="date" aria-label="Due date" /><button class="text-button" type="submit">Add</button></form>
           <div class="brief-groups" id="brief-groups"></div>
@@ -243,6 +243,12 @@
               <div class="settings-row"><div><b>Background</b><small id="settings-sky-detail">The sky follows the time of day. Turn on weather to follow your local weather too.</small></div><button class="secondary-button" id="sky-weather" type="button">Match my weather</button></div>
               <div class="settings-row"><div><b>Preview the sky</b><small>Try each look. It goes back to your real sky when you reload.</small></div><select id="sky-preview" aria-label="Preview the sky"><option value="">Your sky right now</option><option value="day:clear">Clear day</option><option value="day:partly">Partly cloudy</option><option value="day:cloudy">Cloudy</option><option value="sunset:clear">Cotton candy sunset</option><option value="sunset:partly">Sunset with clouds</option><option value="day:rain">Rain</option><option value="day:storm">Storm</option><option value="day:snow">Snow</option><option value="day:fog">Fog</option><option value="dawn:clear">Dawn</option><option value="dusk:clear">Dusk</option><option value="night:clear">Clear night</option></select></div>
             </div>
+          </article>
+          <article class="panel settings-section">
+            <div class="panel-header"><div><h2>Team</h2><p id="team-settings-summary"></p></div><div class="panel-actions"><label class="secondary-button team-hub-import">Fill managers from Incremental Hub<input type="file" id="team-hub-file" accept=".html,.htm,text/html" hidden /></label></div></div>
+            <p class="team-help">Set who manages each account. Campaign filters and to-dos use it. Add the distribution lists each account’s email goes to, and your morning brief reads that mail too, so it covers the whole team.</p>
+            <datalist id="team-owner-names"></datalist>
+            <div class="team-rows" id="team-settings-rows"></div>
           </article>
           <article class="panel settings-section">
             <div class="panel-header"><div><h2>Alerts and KPIs</h2><p>When a campaign shows up as needing attention</p></div></div>
